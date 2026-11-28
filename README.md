@@ -49,8 +49,8 @@
    * $\sum_{e \in R_r} x_{s,e} \le \text{max}_{s,r}$ (תקרת מקסימום קשיחה לכל תפקיד $r$ ומשמרת $s$).
    * $\sum_{e \in R_r} x_{s,e} + \text{gap}_{s,r} \ge \text{min}_{s,r}$ (רצפת מינימום עם משתנה גיבוי למקרה של מחסור).
 3. **פונקציית המטרה (מזעור קנסות):**
-   $$\min \sum \text{קנסות חוסר בתקן} + \sum \text{קנסות מוצ״ש ללא-שומרי-שבת} + \sum \text{חריגות מכסה שבועית} + \sum_{s,e} w_e \cdot x_{s,e}$$
-   כאשר $w_e = 10 \cdot (1 + \text{discomfort\_debt}_e)$ עבור משמרות שסומנו כ*"מעדיף שלא"* (`cost = 2`).
+   $$\min \left( P_{\text{shortage}} + P_{\text{motzash}} + P_{\text{quota}} + \sum_{s,e} w_e \cdot x_{s,e} \right)$$
+   כאשר $P_{\text{shortage}}$ הוא קנס חוסר בתקן, $P_{\text{motzash}}$ הוא קנס שיבוץ לא-שומר-שבת במוצ"ש, $P_{\text{quota}}$ הוא קנס חריגה ממכסה שבועית, והמשקל עבור משמרות שסומנו כ*"מעדיף שלא"* (`cost = 2`) הוא $w_e = 10 \cdot (1 + \text{debt}_e)$.
 
 ---
 
