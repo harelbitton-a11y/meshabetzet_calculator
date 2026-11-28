@@ -402,16 +402,25 @@ def employee_page(token: str, week: Optional[str] = None):
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>הזנת משמרות - {html.escape(emp['name'])}</title>
         <script src="https://cdn.tailwindcss.com"></script>
+        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.css"/>
+        <script src="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.js.iife.js"></script>
+        <style>
+            .driver-popover {{ direction: rtl; text-align: right; font-family: inherit; }}
+            .driver-popover-footer {{ direction: ltr; }}
+        </style>
     </head>
     <body class="bg-slate-100 text-slate-800 p-4 max-w-md mx-auto">
         <div class="bg-white rounded-2xl shadow p-5 mb-4">
             <div class="flex justify-between items-center mb-2">
                 <h1 class="text-xl font-bold">הזנה עבור: {html.escape(emp['name'])}</h1>
-                <a href="/admin?week={week_id}&key={ACCESS_KEY}" class="text-xs text-blue-600 font-bold hover:underline">◀ חזרה ללוח</a>
+                <div class="flex items-center gap-2">
+                    <button onclick="startEmpTour()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-1 rounded font-bold">❓ עזרה</button>
+                    <a href="/admin?week={week_id}&key={ACCESS_KEY}" class="text-xs text-blue-600 font-bold hover:underline">◀ ללוח</a>
+                </div>
             </div>
             <p class="text-sm font-semibold text-blue-700 mb-2">שבוע: {w_info['week_label']}</p>
             {shabbat_note}
-            <div class="flex gap-2 text-xs font-medium mb-4">
+            <div id="empLegend" class="flex gap-2 text-xs font-medium mb-4">
                 <span class="px-2 py-1 rounded bg-emerald-100 text-emerald-800">🟢 יכול</span>
                 <span class="px-2 py-1 rounded bg-rose-100 text-rose-800">🔴 לא יכול</span>
                 <span class="px-2 py-1 rounded bg-amber-100 text-amber-800">🟡 מעדיף שלא</span>
@@ -419,7 +428,7 @@ def employee_page(token: str, week: Optional[str] = None):
 
             <div id="grid" class="grid grid-cols-4 gap-2 text-center text-sm"></div>
 
-            <button onclick="submitShifts()" class="mt-6 w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow transition">
+            <button id="empSaveBtn" onclick="submitShifts()" class="mt-6 w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow transition">
                 שמור וחזור ללוח הראשי
             </button>
         </div>
@@ -469,6 +478,22 @@ def employee_page(token: str, week: Optional[str] = None):
                     body: JSON.stringify({{week_id: "{week_id}", availability: vec}})
                 }});
                 if (res.ok) location.href = `/admin?week={week_id}&key=${{accessKey}}`;
+            }}
+
+            function startEmpTour() {{
+                const driver = window.driver.js.driver;
+                const tour = driver({{
+                    showProgress: true,
+                    nextBtnText: 'הבא ◀',
+                    prevBtnText: '▶ הקודם',
+                    doneBtnText: 'הבנתי!',
+                    steps: [
+                        {{ element: '#empLegend', popover: {{ title: 'מקרא זמינות', description: 'לכל משמרת יש 3 מצבים: ירוק (יכול), אדום (חוסם לגמרי), וצהוב (מעדיף שלא — ישובץ רק אם אין ברירה).' }} }},
+                        {{ element: '#grid', popover: {{ title: 'בחירת משמרות מהירה', description: 'לחץ על משבצת כדי להחליף מצב, או לחץ על שם היום בצד ימין כדי לחסום/לפתוח יום שלם בבת אחת.' }} }},
+                        {{ element: '#empSaveBtn', popover: {{ title: 'שמירת האילוצים', description: 'בסיום לחץ כאן והנתונים יישמרו אוטומטית אצל המשבצת.' }} }}
+                    ]
+                }});
+                tour.drive();
             }}
 
             render();
@@ -524,7 +549,7 @@ def admin_page(week: Optional[str] = None):
 
     emp_rows = ""
     sample_json_dict = {}
-    for e in employees:
+    for idx_row, e in enumerate(employees):
         if e["is_active"] == 1:
             sample_json_dict[e["name"]] = [1] * 21
 
@@ -549,6 +574,7 @@ def admin_page(week: Optional[str] = None):
 
         shabbat_checked = "checked" if e["is_shomer_shabbat"] == 1 else ""
         active_checked = "checked" if e["is_active"] == 1 else ""
+        first_submit_id = "id='tourFirstSubmit'" if idx_row == 0 else ""
 
         emp_rows += f"""
         <tr class="border-b {row_opacity}">
@@ -575,7 +601,7 @@ def admin_page(week: Optional[str] = None):
             <td class="py-2 text-xs whitespace-nowrap">{status_badge}</td>
             <td class="py-2 text-xs whitespace-nowrap">
                 <div class="flex gap-1.5 items-center">
-                    <a href="/submit/{e['token']}?week={week_id}&key={ACCESS_KEY}" class="bg-blue-100 text-blue-800 hover:bg-blue-200 px-2 py-1 rounded font-bold">הזן</a>
+                    <a {first_submit_id} href="/submit/{e['token']}?week={week_id}&key={ACCESS_KEY}" class="bg-blue-100 text-blue-800 hover:bg-blue-200 px-2 py-1 rounded font-bold">הזן</a>
                     <button onclick="saveEmp({e['id']})" class="bg-slate-200 hover:bg-slate-300 px-2 py-1 rounded font-medium">שמור</button>
                     <button data-id="{e['id']}" data-name="{safe_name}" onclick="deleteEmp(this)" class="text-rose-600 hover:underline font-medium">מחק</button>
                 </div>
@@ -639,7 +665,7 @@ def admin_page(week: Optional[str] = None):
             emp_counts_html += f"<span class='{badge_cls} px-2.5 py-1 rounded-lg text-xs'>{html.escape(emp['name'])}: {cnt} (יעד {emp['min_shifts']}-{emp['max_shifts']})</span>"
 
         schedule_html = f"""
-        <div class="bg-white rounded-2xl shadow p-5 mt-6">
+        <div id="tourScheduleBox" class="bg-white rounded-2xl shadow p-5 mt-6">
             <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
                 <h2 class="text-lg font-bold">סידור עבודה משובץ ({w_info['week_label']})</h2>
                 {summary_badge}
@@ -661,11 +687,17 @@ def admin_page(week: Optional[str] = None):
         <meta charset="UTF-8">
         <title>מחשבון משבצת - {w_info['week_label']}</title>
         <script src="https://cdn.tailwindcss.com"></script>
+        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.css"/>
+        <script src="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.js.iife.js"></script>
+        <style>
+            .driver-popover {{ direction: rtl; text-align: right; font-family: inherit; }}
+            .driver-popover-footer {{ direction: ltr; }}
+        </style>
     </head>
     <body class="bg-slate-100 text-slate-800 p-5 max-w-6xl mx-auto">
         <div class="bg-white rounded-2xl shadow p-5 mb-6">
             <div class="flex flex-wrap justify-between items-center gap-4 border-b pb-4 mb-4">
-                <div>
+                <div id="tourWeekNav">
                     <h1 class="text-2xl font-bold">מחשבון שיבוץ משמרות</h1>
                     <div class="flex items-center gap-2 mt-2">
                         <a href="/admin?week={w_info['prev_week_id']}&key={ACCESS_KEY}" class="bg-slate-200 hover:bg-slate-300 px-3 py-1 rounded-lg text-sm font-medium">◀ שבוע קודם</a>
@@ -675,13 +707,16 @@ def admin_page(week: Optional[str] = None):
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-2">
-                    <button onclick="document.getElementById('reqBox').classList.toggle('hidden')" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2.5 rounded-xl shadow text-sm">
+                    <button id="tourHelpBtn" onclick="startAdminTour()" class="bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-3.5 py-2.5 rounded-xl text-sm border border-amber-300">
+                        ❓ סיור הדרכה
+                    </button>
+                    <button id="tourReqBtn" onclick="document.getElementById('reqBox').classList.toggle('hidden')" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2.5 rounded-xl shadow text-sm">
                         ⚙️ דרישות תקנים ותפקידנים
                     </button>
-                    <button onclick="document.getElementById('bulkBox').classList.toggle('hidden')" class="bg-slate-700 hover:bg-slate-800 text-white font-bold px-4 py-2.5 rounded-xl shadow text-sm">
+                    <button id="tourBulkBtn" onclick="document.getElementById('bulkBox').classList.toggle('hidden')" class="bg-slate-700 hover:bg-slate-800 text-white font-bold px-4 py-2.5 rounded-xl shadow text-sm">
                         🤖 הדבקת JSON
                     </button>
-                    <button onclick="solve()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl shadow text-sm">
+                    <button id="tourSolveBtn" onclick="solve()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl shadow text-sm">
                         ⚡ הרץ שיבוץ אוטומטי
                     </button>
                 </div>
@@ -707,7 +742,7 @@ def admin_page(week: Optional[str] = None):
                     {extra_roles_badges}
                 </div>
 
-                <div class="bg-white border border-indigo-200 rounded-xl p-3 mb-4 flex flex-wrap items-center gap-2 text-xs">
+                <div id="tourCopyBar" class="bg-white border border-indigo-200 rounded-xl p-3 mb-4 flex flex-wrap items-center gap-2 text-xs">
                     <span class="font-bold text-indigo-900">📋 שכפול דרישות:</span>
                     <span>העתק את הדרישות של</span>
                     <select id="copySource" class="border rounded px-2 py-1 font-bold bg-slate-50"></select>
@@ -743,7 +778,7 @@ def admin_page(week: Optional[str] = None):
             </div>
 
             <!-- הוספת עובד -->
-            <div class="bg-slate-50 p-3 rounded-xl mb-4 flex flex-wrap gap-2 items-center text-xs">
+            <div id="tourAddEmpBar" class="bg-slate-50 p-3 rounded-xl mb-4 flex flex-wrap gap-2 items-center text-xs">
                 <span class="text-sm font-bold ml-1">➕ הוספת עובד:</span>
                 <input type="text" id="new_name" placeholder="שם העובד" class="border rounded-lg px-2.5 py-1.5">
                 <select id="new_mgr" class="border rounded-lg px-2.5 py-1.5 font-medium">
@@ -761,7 +796,7 @@ def admin_page(week: Optional[str] = None):
                 <button onclick="addEmp()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-4 py-1.5 rounded-lg">הוסף</button>
             </div>
 
-            <div class="overflow-x-auto">
+            <div id="tourEmpTable" class="overflow-x-auto">
                 <table class="w-full text-right">
                     <thead>
                         <tr class="border-b text-slate-500 text-xs">
@@ -1020,7 +1055,92 @@ def admin_page(week: Optional[str] = None):
                 }}
             }}
 
+            function startAdminTour() {{
+                const driver = window.driver.js.driver;
+                const steps = [
+                    {{
+                        element: '#tourWeekNav',
+                        popover: {{
+                            title: '1. ניווט בין שבועות',
+                            description: 'כאן בוחרים את השבוע שאותו רוצים לשבץ. המערכת זוכרת אוטומטית מי עבד במוצ״ש של השבוע הקודם כדי למנוע שיבוץ ברצף בראשון בוקר.'
+                        }}
+                    }},
+                    {{
+                        element: '#tourReqBtn',
+                        popover: {{
+                            title: '2. דרישות תקנים ותפקידנים',
+                            description: 'לחיצה כאן פותחת את טבלת התקנים (מינימום-מקסימום אחמ״שים, סה״כ עובדים ותפקידנים נוספים כמו מוקדן/חונך) כולל כלי שכפול מהיר לכל השבוע.'
+                        }}
+                    }},
+                    {{
+                        element: '#tourAddEmpBar',
+                        popover: {{
+                            title: '3. הוספת עובדים והגדרות',
+                            description: 'הוספת עובד חדש, בחירת דרגה (עובד/אחמ״ש), סימון תפקידנים נוספים, סימון 🕯️ שומר שבת (שנחסם אוטומטית בשישי-שבת ומקבל עדיפות למוצ״ש), וטווח משמרות שבועי.'
+                        }}
+                    }},
+                    {{
+                        element: '#tourEmpTable',
+                        popover: {{
+                            title: '4. ניהול הצוות וסטטוס הזנות',
+                            description: 'כאן עורכים פרטים, רואים מי כבר הזין אילוצים (✅), ומקפיאים עובד בחופשה דרך עמודת "פעיל" בלי למחוק אותו. בסוף כל שינוי לוחצים "שמור".'
+                        }}
+                    }}
+                ];
+
+                if (document.getElementById('tourFirstSubmit')) {{
+                    steps.push({{
+                        element: '#tourFirstSubmit',
+                        popover: {{
+                            title: '5. הזנת אילוצי עובד',
+                            description: 'לחיצה על "הזן" פותחת את הטופס האישי של העובד (אפשר גם לשלוח לו את הקישור של הדף הזה ישירות לוואטסאפ).'
+                        }}
+                    }});
+                }}
+
+                steps.push({{
+                    element: '#tourBulkBtn',
+                    popover: {{
+                        title: '6. ייבוא מהיר מ-JSON',
+                        description: 'אם קיבלת את האילוצים מרוכזים או דרך סוכן AI, אפשר להדביק כאן את ה-JSON ולטעון את כולם בבת אחת.'
+                    }}
+                }});
+
+                steps.push({{
+                    element: '#tourSolveBtn',
+                    popover: {{
+                        title: '7. הרצת השיבוץ האוטומטי',
+                        description: 'המנוע מחשב תוך שניות את הסידור האופטימלי לפי כל האילוצים, מציג התראות אם חסר כוח אדם, ומעדכן את מאזן הצדק ההיסטורי.'
+                    }}
+                }});
+
+                if (document.getElementById('tourScheduleBox')) {{
+                    steps.push({{
+                        element: '#tourScheduleBox',
+                        popover: {{
+                            title: '8. סידור העבודה המוכן',
+                            description: 'כאן מוצג הסידור הסופי, כמות המשמרות של כל עובד, וסימון ⚠️ אם מישהו שובץ למשמרת שסימן "מעדיף שלא".'
+                        }}
+                    }});
+                }}
+
+                const tour = driver({{
+                    showProgress: true,
+                    nextBtnText: 'הבא ◀',
+                    prevBtnText: '▶ הקודם',
+                    doneBtnText: 'סיום הסיור',
+                    steps: steps
+                }});
+                tour.drive();
+            }}
+
             renderRequirementsTable();
+
+            // הפעלה אוטומטית בביקור הראשון בדפדפן
+            if (!localStorage.getItem('meshabetzet_admin_tour_done')) {{
+                localStorage.setItem('meshabetzet_admin_tour_done', '1');
+                setTimeout(startAdminTour, 600);
+            }}
         </script>
     </body>
     </html>
