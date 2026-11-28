@@ -3,9 +3,10 @@ from ortools.sat.python import cp_model
 
 def solve_weekly_schedule(
     cost_matrix: np.ndarray,        # 21xN: 0=לא יכול, 1=רוצה, 2=מעדיף שלא
-    role_ids: np.ndarray,           # וקטור באורך N: מזהה התפקיד של כל עובד
-    roles_map: dict,                # מילון {role_id: role_name}
-    shift_reqs: dict,               # מילון {str(s): {str(role_id): {"min": int, "max": int}}}
+    is_manager: np.ndarray,         # וקטור באורך N: 1=אחמ"ש, 0=עובד רגיל
+    extra_role_ids: np.ndarray,     # וקטור באורך N: מזהה תפקיד נוסף (0 = ללא)
+    extra_roles_map: dict,          # מילון {role_id: role_name}
+    shift_reqs: dict,               # {str(s): {"managers": {min,max}, "total": {min,max}, "extra": {rid: {min,max}}}}
     prev_last_shift: np.ndarray,    # וקטור באורך N: שיבוץ מוצ"ש משבוע שעבר
     min_shifts: np.ndarray,         # וקטור באורך N: מינימום משמרות לעובד
     max_shifts: np.ndarray,         # וקטור באורך N: מקסימום משמרות לעובד
@@ -17,14 +18,12 @@ def solve_weekly_schedule(
     model = cp_model.CpModel()
 
     effective_cost = cost_matrix.copy()
-    # חוק מנוחה ממוצ"ש של שבוע קודם לראשון בוקר
     effective_cost[0, prev_last_shift == 1] = 0
 
     # חוק שומרי שבת: חסימה קשיחה משישי צהריים (16) ועד מוצ"ש (19)
-    shabbat_blocked_shifts = [16, 17, 18, 19]
     for e in range(num_emps):
         if is_shomer_shabbat[e] == 1:
-            for s in shabbat_blocked_shifts:
+            for s in (16, 17, 18, 19):
                 if s < num_shifts:
                     effective_cost[s, e] = 0
 
@@ -36,29 +35,54 @@ def solve_weekly_schedule(
             else:
                 X[(s, e)] = model.NewBoolVar(f"x_{s}_{e}")
 
-    # אילוצי מינימום ומקסימום לכל תפקיד בכל משמרת (עם Slack לגיבוי)
-    missing_role_vars = {}
+    managers_idx = np.where(is_manager == 1)[0]
+    missing_mgr_vars = {}
+    missing_tot_vars = {}
+    missing_ext_vars = {}
     shortage_penalties = []
 
     for s in range(num_shifts):
         s_reqs = shift_reqs.get(str(s), {})
-        for r_id, r_name in roles_map.items():
-            bounds = s_reqs.get(str(r_id), {"min": 0, "max": 0})
-            req_min = int(bounds.get("min", 0))
-            req_max = max(req_min, int(bounds.get("max", req_min)))
 
-            emps_in_role = np.where(role_ids == r_id)[0]
-            role_sum = sum(X[(s, e)] for e in emps_in_role) if len(emps_in_role) > 0 else 0
+        # 1. אילוץ אחמ"שים במשמרת
+        m_bounds = s_reqs.get("managers", {"min": 1, "max": 1})
+        m_min = int(m_bounds.get("min", 0))
+        m_max = max(m_min, int(m_bounds.get("max", m_min)))
+        mgr_sum = sum(X[(s, e)] for e in managers_idx) if len(managers_idx) > 0 else 0
+        model.Add(mgr_sum <= m_max)
+        if m_min > 0:
+            m_gap = model.NewIntVar(0, m_min, f"gap_mgr_{s}")
+            model.Add(mgr_sum + m_gap >= m_min)
+            missing_mgr_vars[s] = m_gap
+            shortage_penalties.append(m_gap * 100000)
 
-            # תקרת מקסימום קשיחה
-            model.Add(role_sum <= req_max)
+        # 2. אילוץ סך העובדים במשמרת (אחמ"שים נספרים כחלק מסך העובדים!)
+        t_bounds = s_reqs.get("total", {"min": 2, "max": 2})
+        t_min = int(t_bounds.get("min", 0))
+        t_max = max(t_min, int(t_bounds.get("max", t_min)))
+        tot_sum = sum(X[(s, e)] for e in range(num_emps))
+        model.Add(tot_sum <= t_max)
+        if t_min > 0:
+            t_gap = model.NewIntVar(0, t_min, f"gap_tot_{s}")
+            model.Add(tot_sum + t_gap >= t_min)
+            missing_tot_vars[s] = t_gap
+            shortage_penalties.append(t_gap * 100000)
 
-            # רצפת מינימום עם משתנה גיבוי למניעת קריסה במקרה חוסר כ"א
-            if req_min > 0:
-                gap = model.NewIntVar(0, req_min, f"gap_s{s}_r{r_id}")
-                model.Add(role_sum + gap >= req_min)
-                missing_role_vars[(s, r_id)] = gap
-                shortage_penalties.append(gap * 100000)
+        # 3. אילוצי תפקידנים נוספים (עובד/אחמ"ש בעל הסמכה נוספת עונה גם על דרישה זו)
+        ext_dict = s_reqs.get("extra", {})
+        for r_id, r_name in extra_roles_map.items():
+            e_bounds = ext_dict.get(str(r_id), {"min": 0, "max": 0})
+            e_min = int(e_bounds.get("min", 0))
+            e_max = max(e_min, int(e_bounds.get("max", e_min)))
+
+            emps_with_role = np.where(extra_role_ids == r_id)[0]
+            ext_sum = sum(X[(s, e)] for e in emps_with_role) if len(emps_with_role) > 0 else 0
+            model.Add(ext_sum <= e_max)
+            if e_min > 0:
+                e_gap = model.NewIntVar(0, e_min, f"gap_ext_s{s}_r{r_id}")
+                model.Add(ext_sum + e_gap >= e_min)
+                missing_ext_vars[(s, r_id)] = e_gap
+                shortage_penalties.append(e_gap * 100000)
 
     # איסור משמרות רצופות
     for s in range(num_shifts - 1):
@@ -66,7 +90,7 @@ def solve_weekly_schedule(
             if not (isinstance(X[(s, e)], int) or isinstance(X[(s + 1, e)], int)):
                 model.Add(X[(s, e)] + X[(s + 1, e)] <= 1)
 
-    # מכסות מינימום ומקסימום שבועיות לעובד (רכות עם קנס כדי לא לחסום שיבוץ חלקי)
+    # מכסות מינימום ומקסימום שבועיות לעובד
     quota_penalties = []
     for e in range(num_emps):
         emp_total = sum(X[(s, e)] for s in range(num_shifts))
@@ -117,11 +141,18 @@ def solve_weekly_schedule(
         days = days_labels if days_labels else default_days
         shifts_names = ["בוקר", "צהריים", "לילה"]
 
-        for (s, r_id), gap_var in missing_role_vars.items():
+        for s in range(num_shifts):
+            day_str = f"{days[s // 3]} {shifts_names[s % 3]}"
+            if s in missing_mgr_vars and solver.Value(missing_mgr_vars[s]) > 0:
+                warnings.append(f"חסר {solver.Value(missing_mgr_vars[s])} אחמ\"ש ב{day_str}")
+            if s in missing_tot_vars and solver.Value(missing_tot_vars[s]) > 0:
+                warnings.append(f"חסר {solver.Value(missing_tot_vars[s])} עובד (סה\"כ) ב{day_str}")
+
+        for (s, r_id), gap_var in missing_ext_vars.items():
             g_val = solver.Value(gap_var)
             if g_val > 0:
                 day_str = f"{days[s // 3]} {shifts_names[s % 3]}"
-                r_name = roles_map.get(r_id, "תפקיד")
+                r_name = extra_roles_map.get(r_id, "תפקידן")
                 warnings.append(f"חסר {g_val} {r_name} ב{day_str}")
 
         for e in range(num_emps):
