@@ -24,7 +24,6 @@ def init_db():
     conn = get_db()
     cur = conn.cursor()
 
-    # טבלת תפקידנים נוספים (מעבר לדרגת עובד/אחמ"ש)
     cur.execute("""
     CREATE TABLE IF NOT EXISTS extra_roles (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -38,6 +37,7 @@ def init_db():
         name TEXT NOT NULL,
         is_manager INTEGER NOT NULL DEFAULT 0,
         extra_role_id INTEGER DEFAULT NULL,
+        extra_roles_json TEXT NOT NULL DEFAULT '[]',
         min_shifts INTEGER NOT NULL DEFAULT 3,
         max_shifts INTEGER NOT NULL DEFAULT 5,
         is_shomer_shabbat INTEGER NOT NULL DEFAULT 0,
@@ -47,12 +47,20 @@ def init_db():
     )
     """)
 
-    # מיגרציה אוטומטית לעמודות החדשות
     cur.execute("PRAGMA table_info(employees)")
     existing_cols = {row["name"] for row in cur.fetchall()}
 
     if "extra_role_id" not in existing_cols:
         cur.execute("ALTER TABLE employees ADD COLUMN extra_role_id INTEGER DEFAULT NULL")
+    if "extra_roles_json" not in existing_cols:
+        cur.execute("ALTER TABLE employees ADD COLUMN extra_roles_json TEXT NOT NULL DEFAULT '[]'")
+        # העברת נתונים קיימים מבחירה בודדת לרשימה
+        cur.execute("SELECT id, extra_role_id FROM employees WHERE extra_role_id IS NOT NULL")
+        for row in cur.fetchall():
+            cur.execute(
+                "UPDATE employees SET extra_roles_json = ? WHERE id = ?",
+                (json.dumps([row["extra_role_id"]]), row["id"])
+            )
     if "min_shifts" not in existing_cols:
         cur.execute("ALTER TABLE employees ADD COLUMN min_shifts INTEGER NOT NULL DEFAULT 3")
     if "is_shomer_shabbat" not in existing_cols:
@@ -96,7 +104,6 @@ def init_db():
             (json.dumps(default_requirements_dict(er_ids)),)
         )
     else:
-        # איפוס ברירת מחדל אם הייתה בפורמט הקודם
         parsed = json.loads(def_row["req_json"])
         if "managers" not in parsed.get("0", {}):
             cur.execute(
@@ -107,21 +114,21 @@ def init_db():
     cur.execute("SELECT COUNT(*) FROM employees")
     if cur.fetchone()[0] == 0:
         sample_employees = [
-            ("דניאל (אחמ\"ש)", 1, None, 3, 5, 0),
-            ("נועה (אחמ\"שית)", 1, None, 3, 5, 1),
-            ("רועי (אחמ\"ש)", 1, None, 3, 5, 0),
-            ("עומר", 0, None, 3, 5, 0),
-            ("מאיה", 0, None, 3, 4, 1),
-            ("איתי", 0, None, 3, 5, 0),
-            ("שירה", 0, None, 3, 4, 0),
+            ("דניאל (אחמ\"ש)", 1, "[]", 3, 5, 0),
+            ("נועה (אחמ\"שית)", 1, "[]", 3, 5, 1),
+            ("רועי (אחמ\"ש)", 1, "[]", 3, 5, 0),
+            ("עומר", 0, "[]", 3, 5, 0),
+            ("מאיה", 0, "[]", 3, 4, 1),
+            ("איתי", 0, "[]", 3, 5, 0),
+            ("שירה", 0, "[]", 3, 4, 0),
         ]
-        for name, is_mgr, er_id, min_s, max_s, shabbat in sample_employees:
+        for name, is_mgr, er_json, min_s, max_s, shabbat in sample_employees:
             token = secrets.token_urlsafe(8)
             cur.execute(
                 """INSERT INTO employees 
-                   (name, is_manager, extra_role_id, min_shifts, max_shifts, is_shomer_shabbat, is_active, token) 
+                   (name, is_manager, extra_roles_json, min_shifts, max_shifts, is_shomer_shabbat, is_active, token) 
                    VALUES (?, ?, ?, ?, ?, ?, 1, ?)""",
-                (name, is_mgr, er_id, min_s, max_s, shabbat, token)
+                (name, is_mgr, er_json, min_s, max_s, shabbat, token)
             )
 
     conn.commit()

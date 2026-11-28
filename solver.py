@@ -4,7 +4,7 @@ from ortools.sat.python import cp_model
 def solve_weekly_schedule(
     cost_matrix: np.ndarray,        # 21xN: 0=לא יכול, 1=רוצה, 2=מעדיף שלא
     is_manager: np.ndarray,         # וקטור באורך N: 1=אחמ"ש, 0=עובד רגיל
-    extra_role_ids: np.ndarray,     # וקטור באורך N: מזהה תפקיד נוסף (0 = ללא)
+    emp_extra_roles: list,          # רשימה באורך N של קבוצות מזהי תפקידנים נוספים לכל עובד
     extra_roles_map: dict,          # מילון {role_id: role_name}
     shift_reqs: dict,               # {str(s): {"managers": {min,max}, "total": {min,max}, "extra": {rid: {min,max}}}}
     prev_last_shift: np.ndarray,    # וקטור באורך N: שיבוץ מוצ"ש משבוע שעבר
@@ -56,7 +56,7 @@ def solve_weekly_schedule(
             missing_mgr_vars[s] = m_gap
             shortage_penalties.append(m_gap * 100000)
 
-        # 2. אילוץ סך העובדים במשמרת (אחמ"שים נספרים כחלק מסך העובדים!)
+        # 2. אילוץ סך העובדים במשמרת (אחמ"שים נספרים כחלק מסך העובדים)
         t_bounds = s_reqs.get("total", {"min": 2, "max": 2})
         t_min = int(t_bounds.get("min", 0))
         t_max = max(t_min, int(t_bounds.get("max", t_min)))
@@ -68,14 +68,14 @@ def solve_weekly_schedule(
             missing_tot_vars[s] = t_gap
             shortage_penalties.append(t_gap * 100000)
 
-        # 3. אילוצי תפקידנים נוספים (עובד/אחמ"ש בעל הסמכה נוספת עונה גם על דרישה זו)
+        # 3. אילוצי תפקידנים נוספים (עובד יכול להחזיק בכמה תפקידנים בו-זמנית)
         ext_dict = s_reqs.get("extra", {})
         for r_id, r_name in extra_roles_map.items():
             e_bounds = ext_dict.get(str(r_id), {"min": 0, "max": 0})
             e_min = int(e_bounds.get("min", 0))
             e_max = max(e_min, int(e_bounds.get("max", e_min)))
 
-            emps_with_role = np.where(extra_role_ids == r_id)[0]
+            emps_with_role = [e for e in range(num_emps) if r_id in emp_extra_roles[e]]
             ext_sum = sum(X[(s, e)] for e in emps_with_role) if len(emps_with_role) > 0 else 0
             model.Add(ext_sum <= e_max)
             if e_min > 0:

@@ -95,7 +95,7 @@ class ExtraRoleCreate(BaseModel):
 class EmployeeCreate(BaseModel):
     name: str
     is_manager: int
-    extra_role_id: Optional[int] = None
+    extra_role_ids: List[int] = []
     min_shifts: int
     max_shifts: int
     is_shomer_shabbat: int
@@ -103,7 +103,7 @@ class EmployeeCreate(BaseModel):
 class EmployeeUpdate(BaseModel):
     name: str
     is_manager: int
-    extra_role_id: Optional[int] = None
+    extra_role_ids: List[int] = []
     min_shifts: int
     max_shifts: int
     is_shomer_shabbat: int
@@ -141,7 +141,12 @@ def add_extra_role(role: ExtraRoleCreate):
 def delete_extra_role(role_id: int):
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("UPDATE employees SET extra_role_id = NULL WHERE extra_role_id = ?", (role_id,))
+    cur.execute("SELECT id, extra_roles_json FROM employees")
+    for emp in cur.fetchall():
+        r_list = json.loads(emp["extra_roles_json"] or "[]")
+        if role_id in r_list:
+            r_list = [r for r in r_list if r != role_id]
+            cur.execute("UPDATE employees SET extra_roles_json = ? WHERE id = ?", (json.dumps(r_list), emp["id"]))
     cur.execute("DELETE FROM extra_roles WHERE id = ?", (role_id,))
     conn.commit()
     conn.close()
@@ -153,12 +158,12 @@ def add_employee(emp: EmployeeCreate):
     conn = get_db()
     cur = conn.cursor()
     token = secrets.token_urlsafe(8)
-    er_id = emp.extra_role_id if emp.extra_role_id and emp.extra_role_id > 0 else None
+    er_json = json.dumps(sorted(set(emp.extra_role_ids)))
     cur.execute(
         """INSERT INTO employees 
-           (name, is_manager, extra_role_id, min_shifts, max_shifts, is_shomer_shabbat, is_active, token) 
+           (name, is_manager, extra_roles_json, min_shifts, max_shifts, is_shomer_shabbat, is_active, token) 
            VALUES (?, ?, ?, ?, ?, ?, 1, ?)""",
-        (emp.name.strip(), emp.is_manager, er_id, emp.min_shifts, emp.max_shifts, emp.is_shomer_shabbat, token)
+        (emp.name.strip(), emp.is_manager, er_json, emp.min_shifts, emp.max_shifts, emp.is_shomer_shabbat, token)
     )
     conn.commit()
     conn.close()
@@ -168,13 +173,13 @@ def add_employee(emp: EmployeeCreate):
 def update_employee(emp_id: int, emp: EmployeeUpdate):
     conn = get_db()
     cur = conn.cursor()
-    er_id = emp.extra_role_id if emp.extra_role_id and emp.extra_role_id > 0 else None
+    er_json = json.dumps(sorted(set(emp.extra_role_ids)))
     cur.execute(
         """UPDATE employees 
-           SET name = ?, is_manager = ?, extra_role_id = ?, min_shifts = ?, max_shifts = ?, 
+           SET name = ?, is_manager = ?, extra_roles_json = ?, min_shifts = ?, max_shifts = ?, 
                is_shomer_shabbat = ?, is_active = ?, discomfort_debt = ? 
            WHERE id = ?""",
-        (emp.name.strip(), emp.is_manager, er_id, emp.min_shifts, emp.max_shifts,
+        (emp.name.strip(), emp.is_manager, er_json, emp.min_shifts, emp.max_shifts,
          emp.is_shomer_shabbat, emp.is_active, emp.discomfort_debt, emp_id)
     )
     conn.commit()
@@ -287,7 +292,7 @@ def run_solver(week: str):
     extra_roles_map = {r["id"]: r["name"] for r in extra_roles_rows}
     extra_role_ids_list = list(extra_roles_map.keys())
 
-    cur.execute("SELECT * FROM employees ORDER BY id")
+    cur.execute("SELECT * FROM employees ORDER BY is_active DESC, id ASC")
     employees = cur.fetchall()
     n = len(employees)
 
@@ -300,7 +305,6 @@ def run_solver(week: str):
     cost_matrix = np.ones((21, n), dtype=int)
     for idx, emp in enumerate(employees):
         if emp["is_active"] == 0:
-            # עובד מוקפא חסום מכל המשמרות בשבוע זה
             cost_matrix[:, idx] = 0
             continue
         cur.execute(
@@ -320,7 +324,7 @@ def run_solver(week: str):
             prev_last = prev_mat[20, :]
 
     is_manager = np.array([e["is_manager"] for e in employees], dtype=int)
-    emp_extra_roles = np.array([e["extra_role_id"] if e["extra_role_id"] else 0 for e in employees], dtype=int)
+    emp_extra_roles = [set(json.loads(e["extra_roles_json"] or "[]")) for e in employees]
     min_shifts = np.array([e["min_shifts"] if e["is_active"] == 1 else 0 for e in employees], dtype=int)
     max_shifts = np.array([e["max_shifts"] if e["is_active"] == 1 else 0 for e in employees], dtype=int)
     is_shomer_shabbat = np.array([e["is_shomer_shabbat"] for e in employees], dtype=int)
@@ -329,7 +333,7 @@ def run_solver(week: str):
     schedule, updated_debt, warnings = solve_weekly_schedule(
         cost_matrix=cost_matrix,
         is_manager=is_manager,
-        extra_role_ids=emp_extra_roles,
+        emp_extra_roles=emp_extra_roles,
         extra_roles_map=extra_roles_map,
         shift_reqs=shift_reqs,
         prev_last_shift=prev_last,
@@ -511,9 +515,12 @@ def admin_page(week: Optional[str] = None):
     if not extra_roles_badges:
         extra_roles_badges = "<span class='text-xs text-slate-400'>אין תפקידנים נוספים מוגדרים</span>"
 
-    new_extra_options = "<option value='0'>ללא תפקיד נוסף</option>" + "".join(
-        f"<option value='{r['id']}'>{html.escape(r['name'])}</option>" for r in extra_roles
-    )
+    new_extra_checkboxes = ""
+    if extra_roles:
+        new_extra_checkboxes = "<div class='flex flex-wrap gap-1.5 items-center bg-white border rounded-lg px-2 py-1'>" + "".join(
+            f"<label class='inline-flex items-center gap-1 cursor-pointer text-xs'><input type='checkbox' class='new-extra-cb accent-indigo-600' value='{r['id']}'> {html.escape(r['name'])}</label>"
+            for r in extra_roles
+        ) + "</div>"
 
     emp_rows = ""
     sample_json_dict = {}
@@ -528,10 +535,18 @@ def admin_page(week: Optional[str] = None):
             if e["is_active"] == 0 else
             ("<span class='text-emerald-700 font-bold'>✅ הוזן</span>" if e["id"] in submitted_ids else "<span class='text-slate-400'>פתוח</span>")
         )
-        extra_opts = "<option value='0'>ללא</option>" + "".join(
-            f"<option value='{r['id']}' {'selected' if e['extra_role_id'] == r['id'] else ''}>{html.escape(r['name'])}</option>"
-            for r in extra_roles
-        )
+        emp_er_set = set(json.loads(e["extra_roles_json"] or "[]"))
+        if extra_roles:
+            extra_cbs = "<div class='flex flex-wrap gap-1.5'>" + "".join(
+                f"""<label class='inline-flex items-center gap-1 bg-indigo-50/70 border border-indigo-100 px-1.5 py-0.5 rounded text-[11px] cursor-pointer'>
+                    <input type='checkbox' class='emp-extra-cb-{e["id"]} accent-indigo-600' value='{r["id"]}' {'checked' if r['id'] in emp_er_set else ''}>
+                    {html.escape(r['name'])}
+                </label>"""
+                for r in extra_roles
+            ) + "</div>"
+        else:
+            extra_cbs = "<span class='text-slate-300 text-xs'>—</span>"
+
         shabbat_checked = "checked" if e["is_shomer_shabbat"] == 1 else ""
         active_checked = "checked" if e["is_active"] == 1 else ""
 
@@ -544,13 +559,11 @@ def admin_page(week: Optional[str] = None):
                     <option value="1" {'selected' if e['is_manager'] == 1 else ''}>אחמ"ש</option>
                 </select>
             </td>
-            <td class="py-2">
-                <select id="extra_{e['id']}" class="border rounded px-1.5 py-1 text-xs">{extra_opts}</select>
-            </td>
+            <td class="py-2">{extra_cbs}</td>
             <td class="py-2 text-center">
                 <input type="checkbox" id="shabbat_{e['id']}" {shabbat_checked} class="w-4 h-4 accent-indigo-600 cursor-pointer" title="שומר שבת">
             </td>
-            <td class="py-2 text-center">
+            <td class="py-2 text-center whitespace-nowrap">
                 <input type="number" id="min_{e['id']}" value="{e['min_shifts']}" min="0" max="14" class="border rounded px-1 py-1 text-xs w-11 text-center">
                 -
                 <input type="number" id="max_{e['id']}" value="{e['max_shifts']}" min="1" max="14" class="border rounded px-1 py-1 text-xs w-11 text-center">
@@ -559,11 +572,13 @@ def admin_page(week: Optional[str] = None):
             <td class="py-2 text-center">
                 <input type="checkbox" id="active_{e['id']}" {active_checked} class="w-4 h-4 accent-emerald-600 cursor-pointer" title="פעיל בשיבוץ">
             </td>
-            <td class="py-2 text-xs">{status_badge}</td>
-            <td class="py-2 text-xs flex gap-1.5 items-center">
-                <a href="/submit/{e['token']}?week={week_id}&key={ACCESS_KEY}" class="bg-blue-100 text-blue-800 hover:bg-blue-200 px-2 py-1 rounded font-bold">הזן</a>
-                <button onclick="saveEmp({e['id']})" class="bg-slate-200 hover:bg-slate-300 px-2 py-1 rounded font-medium">שמור</button>
-                <button data-id="{e['id']}" data-name="{safe_name}" onclick="deleteEmp(this)" class="text-rose-600 hover:underline font-medium">מחק</button>
+            <td class="py-2 text-xs whitespace-nowrap">{status_badge}</td>
+            <td class="py-2 text-xs whitespace-nowrap">
+                <div class="flex gap-1.5 items-center">
+                    <a href="/submit/{e['token']}?week={week_id}&key={ACCESS_KEY}" class="bg-blue-100 text-blue-800 hover:bg-blue-200 px-2 py-1 rounded font-bold">הזן</a>
+                    <button onclick="saveEmp({e['id']})" class="bg-slate-200 hover:bg-slate-300 px-2 py-1 rounded font-medium">שמור</button>
+                    <button data-id="{e['id']}" data-name="{safe_name}" onclick="deleteEmp(this)" class="text-rose-600 hover:underline font-medium">מחק</button>
+                </div>
             </td>
         </tr>"""
 
@@ -592,8 +607,10 @@ def admin_page(week: Optional[str] = None):
                         badges = []
                         if employees[i]["is_manager"] == 1:
                             badges.append("אחמ\"ש")
-                        if employees[i]["extra_role_id"] in extra_roles_map:
-                            badges.append(html.escape(extra_roles_map[employees[i]["extra_role_id"]]))
+                        emp_er_list = json.loads(employees[i]["extra_roles_json"] or "[]")
+                        for rid in emp_er_list:
+                            if rid in extra_roles_map:
+                                badges.append(html.escape(extra_roles_map[rid]))
                         role_suffix = f" <span class='text-[10px] opacity-75'>({' + '.join(badges)})</span>" if badges else ""
                         shabbat_icon = "🕯️ " if employees[i]["is_shomer_shabbat"] == 1 else ""
 
@@ -677,7 +694,7 @@ def admin_page(week: Optional[str] = None):
                 <div class="flex flex-wrap justify-between items-center gap-3 border-b border-indigo-200 pb-3 mb-4">
                     <div>
                         <h2 class="text-base font-bold text-indigo-950">ניהול תפקידנים נוספים ודרישות איוש (מינ׳ - מקס׳)</h2>
-                        <p class="text-xs text-slate-600">אחמ"ש נספר אוטומטית גם בתוך סה"כ העובדים במשמרת. תפקידן נוסף ממלא גם את התקן שלו וגם את תקן העובד/אחמ"ש.</p>
+                        <p class="text-xs text-slate-600">אחמ"ש נספר אוטומטית גם בתוך סה"כ העובדים במשמרת. כל עובד יכול להחזיק בכמה תפקידנים נוספים במקביל.</p>
                     </div>
                     <div class="flex items-center gap-2">
                         <input type="text" id="new_extra_role_name" placeholder="שם תפקידן נוסף (למשל מוקדן)" class="border rounded-lg px-2.5 py-1 text-xs bg-white">
@@ -733,7 +750,7 @@ def admin_page(week: Optional[str] = None):
                     <option value="0">עובד</option>
                     <option value="1">אחמ"ש</option>
                 </select>
-                <select id="new_extra" class="border rounded-lg px-2.5 py-1.5">{new_extra_options}</select>
+                {new_extra_checkboxes}
                 <label class="inline-flex items-center gap-1 bg-white border rounded-lg px-2.5 py-1.5 cursor-pointer">
                     <input type="checkbox" id="new_shabbat" class="accent-indigo-600"> 🕯️ שומר שבת
                 </label>
@@ -750,7 +767,7 @@ def admin_page(week: Optional[str] = None):
                         <tr class="border-b text-slate-500 text-xs">
                             <th class="pb-2">שם</th>
                             <th class="pb-2">דרגה</th>
-                            <th class="pb-2">תפקידן נוסף</th>
+                            <th class="pb-2">תפקידנים נוספים</th>
                             <th class="pb-2 text-center">🕯️ שבת</th>
                             <th class="pb-2 text-center">טווח משמרות</th>
                             <th class="pb-2 text-center">חוב</th>
@@ -928,7 +945,7 @@ def admin_page(week: Optional[str] = None):
             async function addEmp() {{
                 const name = document.getElementById("new_name").value;
                 const is_manager = parseInt(document.getElementById("new_mgr").value);
-                const extra_role_id = parseInt(document.getElementById("new_extra").value) || null;
+                const extra_role_ids = Array.from(document.querySelectorAll(".new-extra-cb:checked")).map(cb => parseInt(cb.value));
                 const min_shifts = parseInt(document.getElementById("new_min").value);
                 const max_shifts = parseInt(document.getElementById("new_max").value);
                 const is_shomer_shabbat = document.getElementById("new_shabbat").checked ? 1 : 0;
@@ -937,7 +954,7 @@ def admin_page(week: Optional[str] = None):
                 const res = await fetch(`/api/employees?key=${{accessKey}}`, {{
                     method: "POST",
                     headers: {{"Content-Type": "application/json"}},
-                    body: JSON.stringify({{name, is_manager, extra_role_id, min_shifts, max_shifts, is_shomer_shabbat}})
+                    body: JSON.stringify({{name, is_manager, extra_role_ids, min_shifts, max_shifts, is_shomer_shabbat}})
                 }});
                 if (res.ok) location.reload();
             }}
@@ -945,7 +962,7 @@ def admin_page(week: Optional[str] = None):
             async function saveEmp(id) {{
                 const name = document.getElementById("name_" + id).value;
                 const is_manager = parseInt(document.getElementById("mgr_" + id).value);
-                const extra_role_id = parseInt(document.getElementById("extra_" + id).value) || null;
+                const extra_role_ids = Array.from(document.querySelectorAll(".emp-extra-cb-" + id + ":checked")).map(cb => parseInt(cb.value));
                 const min_shifts = parseInt(document.getElementById("min_" + id).value);
                 const max_shifts = parseInt(document.getElementById("max_" + id).value);
                 const is_shomer_shabbat = document.getElementById("shabbat_" + id).checked ? 1 : 0;
@@ -955,7 +972,7 @@ def admin_page(week: Optional[str] = None):
                 const res = await fetch(`/api/employees/${{id}}?key=${{accessKey}}`, {{
                     method: "PUT",
                     headers: {{"Content-Type": "application/json"}},
-                    body: JSON.stringify({{name, is_manager, extra_role_id, min_shifts, max_shifts, is_shomer_shabbat, is_active, discomfort_debt}})
+                    body: JSON.stringify({{name, is_manager, extra_role_ids, min_shifts, max_shifts, is_shomer_shabbat, is_active, discomfort_debt}})
                 }});
                 if (res.ok) showBanner("פרטי העובד עודכנו!");
             }}
