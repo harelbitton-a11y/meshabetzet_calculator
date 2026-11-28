@@ -527,7 +527,7 @@ def admin_page(week: Optional[str] = None):
             <td class="py-2 text-xs flex gap-1.5 items-center">
                 <a href="/submit/{e['token']}?week={week_id}&key={ACCESS_KEY}" class="bg-blue-100 text-blue-800 hover:bg-blue-200 px-2 py-1 rounded font-bold">הזן</a>
                 <button onclick="saveEmp({e['id']})" class="bg-slate-200 hover:bg-slate-300 px-2 py-1 rounded font-medium">שמור</button>
-                <button onclick="deleteEmp({e['id']}, '{e['name']}')" class="text-rose-600 hover:underline">מחק</button>
+                <button onclick='deleteEmp({e["id"]}, {json.dumps(e["name"], ensure_ascii=False)})' class="text-rose-600 hover:underline">מחק</button>
             </td>
         </tr>"""
 
