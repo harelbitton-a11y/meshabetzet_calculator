@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+ortools
+numpy
+pydantic
+bcrypt
+itsdangerous
