@@ -1,38 +1,61 @@
 # מחשבון משבצת (Meshabetzet Calculator)
 
-An automated weekly shift-scheduling engine and web management portal built with **FastAPI**, **Google OR-Tools (CP-SAT)**, and **SQLite**. Designed to generate fair, constraint-compliant weekly schedules across 21 shifts (7 days × 3 shifts/day) while balancing staffing ranges, dynamic roles, Shabbat observance rules, employee preferences, and historical discomfort equity.
+מנוע אופטימיזציה וממשק ניהול מבוסס רשת לשיבוץ משמרות שבועי, הבנוי על **FastAPI**, **Google OR-Tools (CP-SAT)** ו-**SQLite**. המערכת מתכננת סידור עבודה שבועי הוגן וחוקי על פני 21 משמרות (7 ימים × 3 משמרות ביום), תוך איזון בין דרישות תקנים לכל תפקיד, חוקי שמירת שבת, העדפות עובדים ומאזן אי-נוחות היסטורי.
 
 ---
 
-## Key Features
+## יכולות מרכזיות
 
-* **Constraint Programming Optimization (CP-SAT):** Formulates the weekly roster as a $21 \times N$ binary decision matrix solved via Google OR-Tools with Constraint Propagation and Conflict-Driven Clause Learning (CDCL).
-* **Dynamic Roles & Staffing Ranges (`min` – `max`):** Define custom operational roles (e.g., Shift Manager, Regular Employee, Dispatcher) and configure per-shift minimum and maximum staffing bounds, complete with a bulk-copy tool to replicate shift templates across weekdays, weekends, or the full week.
-* **Shabbat Observance & Motzei Shabbat Priority:** Automatically enforces hard blocks from Friday afternoon through Saturday evening (shifts 16–19) for Shabbat-observant staff, while prioritizing them for Saturday night (Motzei Shabbat, shift 20) and using non-observant staff only to fill remaining gaps.
-* **Individual Weekly Quotas & Rest Rules:** Enforces mandatory rest periods between consecutive shifts (including cross-week continuity from Saturday night to Sunday morning) alongside per-employee weekly minimum and maximum shift targets.
-* **Historical Discomfort Equity:** Tracks cumulative "discomfort debt" when employees are assigned to shifts marked as *"prefer not to work"* (`2`), dynamically increasing their protection weight in future weeks.
-* **Graceful Shortage Handling (Slack Variables):** Prevents solver infeasibility during understaffed weeks by introducing high-penalty slack variables that produce partial schedules with explicit human-readable shortage warnings.
-* **Mobile-First Employee Portal & Admin Dashboard:** Tokenized mobile links for individual availability submission, JSON bulk import for AI-agent integration, and full CRUD management for staff, roles, and shift requirements.
+* **מנוע אופטימיזציה מתמטי (CP-SAT):** מידול הבעיה כמטריצת החלטה בינארית בגודל $21 \times N$ הנפתרת באמצעות הפצת אילוצים (Constraint Propagation) ולמידה מסתירות (CDCL).
+* **ניהול תפקידנים דינמי וטווחי איוש (`מינ׳` – `מקס׳`):** הגדרת תפקידים מותאמים אישית (כגון אחמ"ש, עובד רגיל, מוקדן) וקביעת מינימום ומקסימום עובדים מכל תפקיד בכל משמרת, כולל כלי שכפול מהיר להעתקת דרישות לימי חול, סופי שבוע או לכל השבוע.
+* **חוקי שומרי שבת ועדיפות מוצ"ש:** חסימה קשיחה אוטומטית משישי צהריים ועד מוצאי שבת (משמרות 16–19) לעובדים שומרי שבת, ומתן עדיפות עליונה לשיבוצם במשמרת מוצאי שבת (משמרת 20) — כך שעובדים שאינם שומרי שבת משובצים בה רק להשלמת חוסרים.
+* **מכסות שבועיות וחוקי מנוחה:** אכיפת מנוחה בין משמרות עוקבות (כולל רצף בין מוצ"ש של שבוע קודם לראשון בוקר) לצד יעד מינימום ומקסימום משמרות שבועי לכל עובד.
+* **צדק היסטורי וניקוד אי-נוחות:** מעקב אחרי "חוב אי-נוחות" מצטבר כאשר עובד משובץ למשמרת שסימן כ*"מעדיף שלא"* (`2`), והגדלת משקל ההגנה עליו בשבועות הבאים.
+* **מנגנון גיבוי לחוסר בכוח אדם (Slack Variables):** מניעת קריסת החישוב בשבועות עמוסים על ידי הפקת סידור חלקי עם התראות מילוליות ברורות על חוסרים ספציפיים לפי יום, משמרת ותפקיד.
+* **ממשק ניהול וטופסי הזנה מותאמים לנייד:** קישורים אישיים מאובטחים להזנת אילוצים מהנייד, ייבוא מרוכז בפורמט JSON לעבודה מול סוכני AI, וניהול מלא של צוות העובדים, התפקידים והתקנים.
 
 ---
 
-## Architecture & Tech Stack
+## ארכיטקטורה וטכנולוגיות
 
-| Component | Technology | Role |
+| רכיב | טכנולוגיה | תפקיד במערכת |
 | :--- | :--- | :--- |
-| **Backend & API** | Python 3, FastAPI, Uvicorn | REST endpoints, access-key authentication, server-rendered UI |
-| **Optimization Engine** | Google OR-Tools (`cp_model`), NumPy | Binary integer constraint programming & multi-objective optimization |
-| **Database** | SQLite (`shifts.db`) | Persistence for employees, dynamic roles, shift requirement matrices, submissions, and published schedules |
-| **Frontend** | HTML5, Tailwind CSS, Vanilla JS | Responsive RTL Hebrew admin dashboard and mobile employee submission grid |
+| **שרת ו-API** | Python 3, FastAPI, Uvicorn | ניהול ראוטרים, אימות מפתח גישה והגשת ממשק המשתמש |
+| **מנוע אופטימיזציה** | Google OR-Tools (`cp_model`), NumPy | תכנות באילוצים בשלמים ופונקציית מטרה רב-שיקולית |
+| **מסד נתונים** | SQLite (`shifts.db`) | שמירת עובדים, תפקידים דינמיים, דרישות משמרות, הגשות וסידורים |
+| **ממשק משתמש** | HTML5, Tailwind CSS, Vanilla JS | ממשק ניהול RTL בעברית וטופס הזנת משמרות רספונסיבי לנייד |
 
 ---
 
-## Project Structure
+## מבנה הפרויקט
 
-```text
-meshabetzet_calculator/
-├── main.py            # FastAPI routes, authentication, admin & employee HTML/JS views
-├── solver.py          # Google OR-Tools CP-SAT mathematical model & objective function
-├── database.py        # SQLite schema initialization, migrations, and default seed data
-├── requirements.txt   # Python dependencies
-└── shifts.db          # Auto-generated SQLite database (ignored in Git)
+* `main.py` — שרתי FastAPI, אימות גישה, ומסכי הניהול וההזנה.
+* `solver.py` — המודל המתמטי של Google OR-Tools CP-SAT ופונקציית המטרה.
+* `database.py` — יצירת טבלאות SQLite, מיגרציות אוטומטיות ונתוני ברירת מחדל.
+* `requirements.txt` — חבילות פייתון נדרשות.
+* `shifts.db` — קובץ מסד הנתונים (נוצר אוטומטית ומוחרג מ-Git).
+
+---
+
+## הניסוח המתמטי (`solver.py`)
+
+יהי $x_{s,e} \in \{0, 1\}$ משתנה החלטה בינארי המציין האם עובד $e \in \{1,\dots,N\}$ שובץ למשמרת $s \in \{0,\dots,20\}$:
+
+1. **אילוצי זמינות, מנוחה ושבת (קשיחים):**
+   * $x_{s,e} = 0$ אם העובד חסם את משמרת $s$, או עבד במוצ"ש של השבוע הקודם ($s=0$).
+   * $x_{s,e} = 0$ עבור $s \in \{16, 17, 18, 19\}$ אם העובד מוגדר כשומר שבת (`is_shomer_shabbat = 1`).
+   * $x_{s,e} + x_{s+1,e} \le 1 \quad \forall s \in \{0,\dots,19\}, \forall e$ (איסור משמרות צמודות).
+2. **טווחי איוש לפי תפקיד ומשמרת:**
+   * $\sum_{e \in R_r} x_{s,e} \le \text{max}_{s,r}$ (תקרת מקסימום קשיחה לכל תפקיד $r$ ומשמרת $s$).
+   * $\sum_{e \in R_r} x_{s,e} + \text{gap}_{s,r} \ge \text{min}_{s,r}$ (רצפת מינימום עם משתנה גיבוי למקרה של מחסור).
+3. **פונקציית המטרה (מזעור קנסות):**
+   $$\min \sum \text{קנסות חוסר בתקן} + \sum \text{קנסות מוצ״ש ללא-שומרי-שבת} + \sum \text{חריגות מכסה שבועית} + \sum_{s,e} w_e \cdot x_{s,e}$$
+   כאשר $w_e = 10 \cdot (1 + \text{discomfort\_debt}_e)$ עבור משמרות שסומנו כ*"מעדיף שלא"* (`cost = 2`).
+
+---
+
+## התקנה והרצה מקומית
+
+1. **התקנת חבילות נדרשות:** `pip install -r requirements.txt`
+2. **הגדרת מפתח גישה והפעלת השרת:** `ACCESS_KEY="your-secret-key" uvicorn main:app --host 0.0.0.0 --port 8000`
+3. **כניסה לממשק הניהול:** פתח בדפדפן את הכתובת `http://localhost:8000/admin?key=your-secret-key`.
