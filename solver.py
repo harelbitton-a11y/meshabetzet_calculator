@@ -68,16 +68,20 @@ def solve_weekly_schedule(
             missing_tot_vars[s] = t_gap
             shortage_penalties.append(t_gap * 100000)
 
-        # 3. אילוצי תפקידנים נוספים (עובד יכול להחזיק בכמה תפקידנים בו-זמנית)
+        # 3. אילוצי תפקידנים נוספים
         ext_dict = s_reqs.get("extra", {})
         for r_id, r_name in extra_roles_map.items():
-            e_bounds = ext_dict.get(str(r_id), {"min": 0, "max": 0})
+            e_bounds = ext_dict.get(str(r_id), {"min": 0, "max": 5})
             e_min = int(e_bounds.get("min", 0))
-            e_max = max(e_min, int(e_bounds.get("max", e_min)))
+            e_max = max(e_min, int(e_bounds.get("max", 5)))
 
             emps_with_role = [e for e in range(num_emps) if r_id in emp_extra_roles[e]]
             ext_sum = sum(X[(s, e)] for e in emps_with_role) if len(emps_with_role) > 0 else 0
-            model.Add(ext_sum <= e_max)
+
+            # תקרת מקסימום נאכפת רק אם הוגדרה דרישה מפורשת לתפקידן (e_min > 0 או e_max > 0)
+            if e_min > 0 or e_max > 0:
+                model.Add(ext_sum <= e_max)
+
             if e_min > 0:
                 e_gap = model.NewIntVar(0, e_min, f"gap_ext_s{s}_r{r_id}")
                 model.Add(ext_sum + e_gap >= e_min)
