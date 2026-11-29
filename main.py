@@ -685,7 +685,7 @@ def admin_page(week: Optional[str] = None):
     <html lang="he" dir="rtl">
     <head>
         <meta charset="UTF-8">
-        <title>מחשבון משבצת - {w_info['week_label']}</title>
+        <title>מחשבון המשמרות של שיר - {w_info['week_label']}</title>
         <script src="https://cdn.tailwindcss.com"></script>
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.css"/>
         <script src="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.js.iife.js"></script>
@@ -698,7 +698,7 @@ def admin_page(week: Optional[str] = None):
         <div class="bg-white rounded-2xl shadow p-5 mb-6">
             <div class="flex flex-wrap justify-between items-center gap-4 border-b pb-4 mb-4">
                 <div id="tourWeekNav">
-                    <h1 class="text-2xl font-bold">מחשבון שיבוץ משמרות</h1>
+                    <h1 class="text-2xl font-bold"> מחשבון המשמרות של שיר</h1>
                     <div class="flex items-center gap-2 mt-2">
                         <a href="/admin?week={w_info['prev_week_id']}&key={ACCESS_KEY}" class="bg-slate-200 hover:bg-slate-300 px-3 py-1 rounded-lg text-sm font-medium">◀ שבוע קודם</a>
                         <span class="font-bold text-blue-700 px-3 py-1 bg-blue-50 rounded-lg">{w_info['week_label']}</span>
